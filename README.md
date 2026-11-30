@@ -23,9 +23,18 @@ Inspirée de [Twinkle Tray](https://github.com/xanderfrangos/twinkle-tray), avec
 
 ## Installation
 
-Télécharge `EcransTray.exe` depuis les [Releases](../../releases) et lance-le. Aucune installation, aucun runtime à ajouter (.NET Framework 4.8 est fourni avec Windows 10/11).
+Télécharge **`EcransTray-Setup.exe`** depuis les [Releases](../../releases) et lance-le. Pas besoin de droits administrateur ni de runtime à ajouter (.NET Framework 4.8 est fourni avec Windows 10/11).
 
-Pour le lancer au démarrage : Paramètres → Général → « Lancer au démarrage de Windows ».
+L'installateur :
+- installe dans `%LOCALAPPDATA%\Programs\EcransTray`, ou dans un autre dossier si tu le choisis ;
+- ajoute un raccourci au menu Démarrer, et sur le bureau si tu le demandes ;
+- lance EcransTray au démarrage de Windows (option cochée par défaut) ;
+- inscrit l'appli dans Paramètres → Applications → Applications installées, pour la désinstaller proprement ;
+- met à jour une installation existante en gardant tes réglages.
+
+Installation silencieuse : `EcransTray-Setup.exe /S`. Désinstallation silencieuse : `uninstall.exe /uninstall /S`.
+
+Version portable : `EcransTray.exe` seul fonctionne aussi, sans installation.
 
 ## Compiler
 
@@ -34,6 +43,8 @@ Aucun SDK nécessaire, le compilateur C# fourni avec Windows suffit :
 ```powershell
 ./build.ps1
 ```
+
+Produit `EcransTray.exe` et l'installateur `EcransTray-Setup.exe` (qui embarque l'appli). Le numéro de version est dans `src/AssemblyInfo.cs` ; l'icône `assets/EcransTray.ico` se régénère avec `installer/make-icon.ps1`.
 
 ## Fichiers
 
