@@ -156,6 +156,18 @@ namespace EcransTray
             return r;
         }
 
+        // Réapplique le mode actuel en forçant un vrai changement (CDS_RESET)
+        public static int ResetMode(string gdi)
+        {
+            DEVMODE dm = new DEVMODE();
+            dm.dmSize = (short)Marshal.SizeOf(typeof(DEVMODE));
+            if (!Native.EnumDisplaySettings(gdi, -1, ref dm)) return -99;
+            dm.dmFields = 0x400000 | 0x80000 | 0x100000 | 0x40000;
+            int r = Native.ChangeDisplaySettingsEx(gdi, ref dm, IntPtr.Zero, 0x40000000, IntPtr.Zero);
+            Log.Write("Reset du mode " + gdi + " (code " + r + ")");
+            return r;
+        }
+
         public static int ActiveCount()
         {
             return GetActive().Count;

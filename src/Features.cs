@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Threading;
 using System.Windows.Forms;
 
 namespace EcransTray
@@ -232,9 +233,110 @@ namespace EcransTray
                     }
                 }
                 else refreshWarned.Remove(t.Name);
+                if (t.CurrentHz > 0 && t.MaxHz >= KnownMaxHz(t.Name) && t.CurrentHz <= t.MaxHz)
+                    PreferredHz[t.Name] = t.CurrentHz;
             }
             if (learned) SaveSettings();
             if (flyout.Visible) flyout.RefreshState();
+        }
+
+        // ---------- sécurité de réveil ----------
+        // Après chaque réveil, vérifie pendant ~45 s que chaque écran est vraiment allumé (DDC) et reçoit
+        // un mode qu'il peut afficher ; sinon escalade : rallumage DDC -> veille/rallumage + entrée
+        // -> reset du mode -> redémarrage du pilote. Les tentatives se rejouent jusqu'à ce que tout soit stable.
+
+        int guardRunning;
+        public readonly Dictionary<string, int> PreferredHz = new Dictionary<string, int>();
+
+        public void StartWakeGuard(string reason, bool manual)
+        {
+            if (Interlocked.Exchange(ref guardRunning, 1) == 1) return;
+            HashSet<string> skip = new HashSet<string>(OffScreens);
+            System.Threading.Thread th = new System.Threading.Thread(delegate()
+            {
+                try { WakeGuard(reason, manual, skip); }
+                catch (Exception e) { Log.Write("Sécurité de réveil : " + e.Message); }
+                finally { Interlocked.Exchange(ref guardRunning, 0); }
+            });
+            th.IsBackground = true;
+            th.Start();
+        }
+
+        void WakeGuard(string reason, bool manual, HashSet<string> skip)
+        {
+            Log.Write("Sécurité de réveil (" + reason + ")");
+            System.Threading.Thread.Sleep(manual ? 500 : 3000);
+            Dictionary<string, int> fails = new Dictionary<string, int>();
+            List<string> fixedNames = new List<string>();
+            bool driverRestarted = false;
+            int okStreak = 0;
+
+            if (manual)
+            {
+                // l'utilisateur a demandé un réveil : on applique d'office le remède à chaque écran qui ne répond pas « allumé »
+                Brightness.RefreshNow();
+                foreach (DisplayTarget t in Displays.GetActive())
+                {
+                    if (t.Gdi == null || skip.Contains(t.Gdi)) continue;
+                    int pw = Brightness.ReadPower(t.Gdi);
+                    bool bad = pw != 1 || (t.CurrentHz > t.MaxHz && t.MaxHz > 0);
+                    if (bad) { Brightness.PowerCycleAndReselect(t.Gdi); fixedNames.Add(t.Name); }
+                }
+            }
+
+            for (int round = 0; round < 12; round++)
+            {
+                if (secure.Active) return;
+                Brightness.RefreshNow();
+                bool allOk = true;
+                foreach (DisplayTarget t in Displays.GetActive())
+                {
+                    if (t.Gdi == null || skip.Contains(t.Gdi)) continue;
+                    int pw = Brightness.ReadPower(t.Gdi);
+                    bool asleep = pw >= 2 && pw <= 5;
+                    bool badMode = t.CurrentHz > 0 && t.MaxHz > 0 && t.CurrentHz > t.MaxHz;
+                    if (!asleep && !badMode) { fails[t.Name] = 0; continue; }
+
+                    allOk = false;
+                    int k;
+                    fails.TryGetValue(t.Name, out k);
+                    k++;
+                    fails[t.Name] = k;
+                    Log.Write("  " + t.Name + " pas prêt (D6=" + pw + ", " + t.CurrentHz + " Hz / max " + t.MaxHz + ") - tentative " + k);
+                    if (!fixedNames.Contains(t.Name)) fixedNames.Add(t.Name);
+
+                    if (badMode && t.MaxHz > 0 && k >= 3)
+                        Displays.SetRefresh(t.Gdi, t.MaxHz);   // dernier recours : une fréquence que la liaison accepte
+
+                    if (k == 1 && asleep) Brightness.PowerOnNow(t.Gdi);
+                    else if (k == 1 || k == 2 || k == 4) Brightness.PowerCycleAndReselect(t.Gdi);
+                    else if (k == 3) Displays.ResetMode(t.Gdi);
+                    else if (!driverRestarted) { driverRestarted = true; InputSim.RestartGraphicsDriver(); System.Threading.Thread.Sleep(6000); }
+                }
+
+                if (allOk)
+                {
+                    okStreak++;
+                    if (okStreak >= 2) break;
+                }
+                else okStreak = 0;
+                System.Threading.Thread.Sleep(4000);
+            }
+
+            // remet la fréquence habituelle si la liaison la permet de nouveau
+            foreach (DisplayTarget t in Displays.GetActive())
+            {
+                int pref;
+                if (t.Gdi != null && PreferredHz.TryGetValue(t.Name, out pref) && pref > t.CurrentHz && t.Rates.Contains(pref))
+                    Displays.SetRefresh(t.Gdi, pref);
+            }
+
+            if (fixedNames.Count > 0)
+            {
+                Log.Write("Sécurité de réveil : terminé (" + string.Join(", ", fixedNames.ToArray()) + ")");
+                Notify("Écran rallumé", string.Join(", ", fixedNames.ToArray()) + " ne s'était pas bien réveillé : relancé automatiquement.");
+            }
+            BeginInvokeSafe(delegate { if (flyout.Visible) flyout.RefreshState(); });
         }
 
         // ---------- un seul écran ----------

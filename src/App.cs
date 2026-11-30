@@ -132,6 +132,7 @@ namespace EcransTray
                 try { WakeSequence(manual); }
                 catch (Exception e) { Log.Write("Erreur réveil: " + e); }
                 finally { Interlocked.Exchange(ref wakeRunning, 0); }
+                StartWakeGuard(manual ? "réveil manuel" : "réveil", manual);
             });
             th.IsBackground = true;
             th.Start();
@@ -242,7 +243,7 @@ namespace EcransTray
                             Log.Write("Écran rallumé pendant la veille sécurisée -> on rééteint");
                             MonitorsOff();
                         }
-                        else { ScheduleAutoCheck("écran rallumé"); CheckRefreshSoon(10000); }
+                        else { ScheduleAutoCheck("écran rallumé"); CheckRefreshSoon(10000); StartWakeGuard("écran rallumé", false); }
                     }
                 }
             }
@@ -254,6 +255,7 @@ namespace EcransTray
             if (e.Mode == PowerModes.Resume)
             {
                 ScheduleAutoCheck("sortie de veille");
+                StartWakeGuard("sortie de veille", false);
                 ReapplyScheduleAfterWake();
                 CheckRefreshSoon(12000);
             }
@@ -265,6 +267,7 @@ namespace EcransTray
             if (e.Reason == SessionSwitchReason.SessionUnlock || e.Reason == SessionSwitchReason.SessionLogon)
             {
                 ScheduleAutoCheck("déverrouillage");
+                StartWakeGuard("déverrouillage", false);
                 CheckRefreshSoon(10000);
             }
         }

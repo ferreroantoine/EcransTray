@@ -106,7 +106,7 @@ namespace EcransTray
             while (true)
             {
                 ev.WaitOne();
-                try { Step(); }
+                try { lock (ddc) Step(); }
                 catch (Exception e) { Log.Write("DDC: " + e.Message); }
             }
         }
@@ -175,7 +175,69 @@ namespace EcransTray
             }
         }
 
-        static void DoRefresh()
+        static readonly object ddc = new object();   // un seul accès DDC à la fois
+
+        // Relit les écrans tout de suite (handles neufs), sans journaliser
+        public static void RefreshNow()
+        {
+            lock (ddc) DoRefresh(true);
+            Action u = Updated; if (u != null) u();
+        }
+
+        static IntPtr Handle(string gdi)
+        {
+            lock (lk) { Mon m; return gdi != null && mons.TryGetValue(gdi, out m) ? m.Phys : IntPtr.Zero; }
+        }
+
+        // État d'alimentation MCCS (VCP D6) : 1 = allumé, 2/3/4 = veille, 5 = éteint, -1 = pas de réponse
+        public static int ReadPower(string gdi)
+        {
+            lock (ddc)
+            {
+                IntPtr h = Handle(gdi);
+                if (h == IntPtr.Zero) return -1;
+                uint type, cur, max;
+                for (int i = 0; i < 3; i++)
+                {
+                    if (GetVCPFeatureAndVCPFeatureReply(h, 0xD6, out type, out cur, out max)) return (int)cur;
+                    Thread.Sleep(80);
+                }
+                return -1;
+            }
+        }
+
+        public static bool PowerOnNow(string gdi)
+        {
+            lock (ddc)
+            {
+                IntPtr h = Handle(gdi);
+                return h != IntPtr.Zero && SetVCPFeature(h, 0xD6, 1);
+            }
+        }
+
+        // Le remède qui marche quand un écran reste noir : veille DDC, rallumage, puis re-sélection de son entrée
+        // (l'écran refait la détection du signal et renégocie la liaison HDMI/DP).
+        public static bool PowerCycleAndReselect(string gdi)
+        {
+            lock (ddc)
+            {
+                IntPtr h = Handle(gdi);
+                if (h == IntPtr.Zero) return false;
+                uint type, input = 0, max;
+                bool hasInput = GetVCPFeatureAndVCPFeatureReply(h, 0x60, out type, out input, out max);
+                bool a = SetVCPFeature(h, 0xD6, 4);
+                Thread.Sleep(3000);
+                bool b = SetVCPFeature(h, 0xD6, 1);
+                Thread.Sleep(2000);
+                bool c = hasInput && SetVCPFeature(h, 0x60, input & 0xFF);
+                Log.Write("DDC cycle " + gdi + " : veille=" + a + " rallumage=" + b + " entrée 0x" + (input & 0xFF).ToString("X2") + "=" + c);
+                return b;
+            }
+        }
+
+        static void DoRefresh() { DoRefresh(false); }
+
+        static void DoRefresh(bool quiet)
         {
             Dictionary<string, Mon> found = new Dictionary<string, Mon>();
             List<IntPtr> hmons = new List<IntPtr>();
@@ -210,6 +272,7 @@ namespace EcransTray
                 mons.Clear();
                 foreach (KeyValuePair<string, Mon> kv in found) mons[kv.Key] = kv.Value;
             }
+            if (!quiet)
             foreach (KeyValuePair<string, Mon> kv in found)
                 Log.Write("DDC " + kv.Key + " : " + (kv.Value.Ok ? kv.Value.Cur + "/" + kv.Value.Max : "indisponible"));
         }
