@@ -1,0 +1,3 @@
+# Binaires compilés (publiés dans les Releases GitHub)
+*.exe
+*.pdb
