@@ -45,3 +45,7 @@ Aucun SDK nécessaire, le compilateur C# fourni avec Windows suffit :
 - La luminosité et l'extinction d'un seul écran passent par DDC/CI : l'option doit être activée dans le menu de l'écran.
 - Le mode HDR interne de l'écran (menu OSD) ne peut pas être piloté : règle-le sur « Auto » pour qu'il suive Windows.
 - Certains écrans mis en veille par DDC/CI se « débranchent » pour Windows ; utilise alors « Réveiller ».
+
+## Licence
+
+[MIT](LICENSE)
